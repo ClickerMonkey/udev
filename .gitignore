@@ -1,0 +1,36 @@
+# Vendored upstream (cloned for reference, not committed)
+/vendor/
+
+# Node
+node_modules/
+npm-debug.log*
+dist/
+dist-server/
+
+# Local secrets / env
+*.local.env
+.env
+secrets/
+*.key
+*.pem
+
+# Workspace runtime artifacts. Examples are bind-mounted as /workspace, so
+# running one in place accumulates these — all regenerated at boot, never source.
+# (Comments must be on their own line — git ignore has no inline-comment syntax.)
+# process + frontend logs, nav.json
+.udev/
+# Claude Code session/settings written into a workspace
+.claude/
+workspace-data/
+*.log
+# promoted (root) .mcp.json — component sources live in <component>/.mcp.json
+/examples/*/.mcp.json
+# promoted (root) CLAUDE.md — component sources live in <component>/CLAUDE.md
+/examples/*/CLAUDE.md
+# the no-dep example apps don't need a committed lockfile
+/examples/*/package-lock.json
+
+# OS / tooling crash artifacts
+.DS_Store
+Thumbs.db
+*.stackdump

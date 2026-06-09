@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "api-docs": { "command": "npx", "args": ["-y", "@some/api-docs-mcp"] }
+  }
+}

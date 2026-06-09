@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vue App</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0d1117; color: #e6edf3; }
+    #app { max-width: 680px; margin: 40px auto; padding: 0 16px; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin: 12px 0; }
+    .tick { color: #3fb950; } .echo { color: #e3b341; } .welcome { color: #58a6ff; }
+    input, button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; }
+    code { color: #79c0ff; } h1 { margin: 24px 0 8px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <h1>🟢 Vue front-end</h1>
+    <p>A Vue 3 SPA (served at <code>/</code>) calling the REST API and WebSocket at <code>/api</code>.</p>
+    <div class="card"><strong>REST</strong> — GET /api/hello → <code>{{ rest }}</code></div>
+    <div class="card">
+      <strong>WebSocket</strong> — /api/ws
+      <div style="margin:8px 0"><input v-model="msg" @keyup.enter="send" /> <button @click="send">send</button></div>
+      <div v-for="(m, i) in messages" :key="i" :class="m.type">{{ m.type }}: {{ m.msg || m.time }}</div>
+    </div>
+  </div>
+  <script type="module">
+    import { createApp, ref, onMounted } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.prod.js';
+    createApp({
+      setup() {
+        const rest = ref('…'); const messages = ref([]); const msg = ref('hello');
+        let ws;
+        onMounted(async () => {
+          try { rest.value = JSON.stringify(await (await fetch('/api/hello')).json()); }
+          catch (e) { rest.value = 'error: ' + e; console.error('REST failed', e); }
+          const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+          ws = new WebSocket(`${proto}://${location.host}/api/ws`);
+          ws.onmessage = (e) => { messages.value.unshift(JSON.parse(e.data)); messages.value = messages.value.slice(0, 8); };
+          ws.onopen = () => console.log('ws open');
+          ws.onerror = (e) => console.error('ws error', e);
+        });
+        const send = () => { if (ws && ws.readyState === 1) ws.send(msg.value); };
+        return { rest, messages, msg, send };
+      },
+    }).mount('#app');
+  </script>
+</body>
+</html>

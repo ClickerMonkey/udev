@@ -1,0 +1,10 @@
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free sample project for exercising a udev workspace",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

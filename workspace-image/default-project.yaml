@@ -1,0 +1,12 @@
+# Minimal default manifest baked into the image, used when nothing is mounted at
+# /etc/udev/project.yaml. A bare workspace: just the tools (/ redirects to the
+# Claude UI at /__claude; code-server at /__code; logs at /__logs).
+# For the full schema and every field, see docs/manifest-reference.yaml.
+project: workspace
+os: linux
+env: {}
+setup: []
+build: []
+run: []
+mcp: []
+routes: []

@@ -1,0 +1,86 @@
+# udev project manifest — describes how to check out, build, and run ONE project,
+# plus how to route traffic to it and which MCP servers Claude should have.
+# Mount your real manifest at /etc/udev/project.yaml (or set UDEV_MANIFEST).
+project: sample-app
+os: linux                      # linux | windows  (selects node pool / base image)
+
+# Optional feature flags (the dispatcher turns these into UDEV_* env vars).
+features:
+  claudeRewrite: false         # true -> CloudCLI's REST moves to /__claude/api so YOUR app can own /api
+  frontendLogs: true           # inject a logger into app HTML; browser console+errors -> .udev/logs/frontend.log
+  nav: true                    # inject a tiny center-top nav bar (App/Claude/Code/Logs) into app + Claude
+  navInCode: false             # also inject the nav into code-server (forces its assets uncompressed)
+
+# Source. Leave repo empty to use whatever is mounted at /workspace as-is.
+repo: ""                       # e.g. git@gitlab.com:me/api.git  or https URL
+branch: ""
+
+# Environment injected into every process (merged over container env).
+env:
+  NODE_ENV: development
+  PORT: "3000"
+
+# One-time provisioning, run in /workspace before services start.
+setup:
+  - "npm install --no-audit --no-fund || true"
+build: []
+
+# Long-running processes. Each gets its own log file and is supervised/restarted.
+run:
+  - name: web
+    cmd: "node server.js"
+    cwd: "."
+
+# MCP servers exposed to Claude (written to /workspace/.mcp.json).
+mcp: []
+# - name: gitlab
+#   command: "npx"
+#   args: ["-y", "@zereight/mcp-gitlab"]
+#   env: { GITLAB_PERSONAL_ACCESS_TOKEN: "${GITLAB_TOKEN}", GITLAB_API_URL: "https://gitlab.com/api/v4" }
+
+# Reverse-proxy routes (nginx gateway). `match` is a path prefix. A route with
+# match: "/" is your root app; the Claude UI is at /__claude, code-server at
+# /__code/, log search at /__logs. With features.claudeRewrite your app can even
+# own /api. Set stripPrefix: true to strip the prefix before proxying.
+routes:
+  - match: "/sample"        # e.g. https://<workspace-host>/sample
+    port: 3000
+    stripPrefix: true
+
+# ---------------------------------------------------------------------------
+# Components — for monorepos (multiple apps in one checkout) and multi-repo
+# workspaces (several repos side by side). Each component has its own path,
+# optional repo (clone into that path), env, setup, build, run, and routes.
+# The top-level fields above are the implicit "root" component (path ".").
+# Ports are shared across the workspace, so keep them unique per component.
+# ---------------------------------------------------------------------------
+components:
+  # Monorepo app: a subdirectory of the main checkout (no repo of its own).
+  - name: web
+    path: apps/web
+    env: { PORT: "4000" }
+    setup: ["npm ci"]
+    build: ["npm run build"]
+    promote: true              # merge apps/web/.mcp.json + CLAUDE.md up to the root
+    basePathEnv: VITE_BASE     # under UDEV_BASE_PATH, tell the app its base via this env
+    run:
+      - { name: web, cmd: "npm run start", port: 4000 }
+    routes:
+      - { match: "/", port: 4000, label: "App" }   # the front-end at the root
+
+  # Monorepo api living in another subdir.
+  - name: api
+    path: services/api
+    env: { PORT: "5000" }
+    run:
+      - { name: api, cmd: "npm run start", port: 5000 }
+    routes:
+      - { match: "/api", port: 5000 }              # needs features.claudeRewrite
+
+  # Multi-repo: a separate repository cloned alongside the others.
+  # - name: docs
+  #   repo: git@github.com:me/docs.git
+  #   branch: main
+  #   path: docs
+  #   run: [{ name: docs, cmd: "npm run serve", port: 6000 }]
+  #   routes: [{ match: "/docs", port: 6000, stripPrefix: true }]

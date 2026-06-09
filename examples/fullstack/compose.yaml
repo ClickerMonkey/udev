@@ -1,0 +1,36 @@
+# Full-stack example stack (REST+WS api, Vue SPA, plain service) on :8001.
+# Isolated from the main demo so both can run at once.
+#   docker compose -f examples/fullstack/compose.yaml up --build
+name: udevfs
+
+services:
+  workspace:
+    build:
+      context: ../../workspace-image
+    image: udev/workspace:dev
+    environment:
+      UDEV_MANIFEST: /workspace/project.yaml
+      UDEV_ROUTE_HOST: workspace
+      UDEV_NGINX_CONF: /etc/nginx/dynamic/nginx.conf
+      UDEV_CLAUDE_REWRITE: "1"
+    volumes:
+      - ./:/workspace                       # this example IS the workspace
+      - gateway-conf:/etc/nginx/dynamic
+      - home:/home/node
+
+  gateway:
+    image: nginx:1.27-alpine
+    # Wait for the rendered config, serve it, and reload whenever it changes
+    # (so a re-render after nginx already started — e.g. a stale persisted
+    # config volume — is picked up instead of running stale in memory).
+    command: ["sh", "-c", "until [ -f /etc/nginx/dynamic/nginx.conf ]; do sleep 0.5; done; { while true; do sleep 2; h=$$(md5sum /etc/nginx/dynamic/nginx.conf 2>/dev/null | cut -d' ' -f1); [ \"$$h\" != \"$$p\" ] && nginx -s reload 2>/dev/null; p=$$h; done; } & exec nginx -c /etc/nginx/dynamic/nginx.conf -g 'daemon off;'"]
+    volumes:
+      - gateway-conf:/etc/nginx/dynamic:ro
+    ports:
+      - "8001:80"
+    depends_on:
+      - workspace
+
+volumes:
+  gateway-conf:
+  home:

@@ -1,0 +1,17 @@
+{
+  "name": "udev-dispatcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Control plane: turns prompts / GitHub / GitLab / JIRA events into udev workspaces on K8s",
+  "bin": { "udev-render": "src/render.js" },
+  "scripts": {
+    "start": "node src/index.js",
+    "render": "node src/render.js"
+  },
+  "dependencies": {
+    "@kubernetes/client-node": "^0.22.3",
+    "express": "^4.19.2",
+    "yaml": "^2.5.1"
+  }
+}

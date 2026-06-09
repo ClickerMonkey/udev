@@ -1,0 +1,143 @@
+# A single udev workspace as a K8s Deployment.
+# Pod = workspace container + nginx sidecar (shared netns => nginx reaches
+# services on 127.0.0.1, so UDEV_ROUTE_HOST is left at its default).
+# The dispatcher generates one of these per task, substituting the id "demo"
+# and the manifest below. Validate locally with:
+#   kubectl apply --dry-run=client -f deploy/k8s/
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: udev-manifest-demo
+  namespace: udev
+data:
+  project.yaml: |
+    project: demo
+    os: linux
+    repo: ""
+    branch: ""
+    env:
+      PORT: "3000"
+    setup: []
+    build: []
+    run:
+      - name: web
+        cmd: "python3 -m http.server 3000"
+        cwd: "."
+    mcp: []
+    routes:
+      - match: "/sample"
+        port: 3000
+        stripPrefix: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: udev-home-demo
+  namespace: udev
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: udev-demo
+  namespace: udev
+  labels: { app.kubernetes.io/part-of: udev, udev/workspace: demo }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { udev/workspace: demo }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/part-of: udev, udev/workspace: demo }
+    spec:
+      # OS selection — flip to "windows" + a windows image for Windows projects.
+      nodeSelector:
+        kubernetes.io/os: linux
+      # Workspace runs as uid 1000 (image USER); fsGroup makes shared emptyDir
+      # volumes group-writable. nginx sidecar stays root so it can bind :80.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: workspace
+          image: udev/workspace:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: UDEV_MANIFEST
+              value: /etc/udev/project.yaml
+            # Feature flags. Frontend log capture + nav bar are ON by default;
+            # these are the opt-ins (the dispatcher sets them from manifest.features).
+            - name: UDEV_CLAUDE_REWRITE   # "1" -> move CloudCLI's /api to /__claude/api so your app can own /api
+              value: "0"
+            # - { name: UDEV_NAV_IN_CODE, value: "1" }   # add nav bar to code-server (forces uncompressed IDE assets)
+            # - { name: UDEV_FRONTEND_LOGS, value: "0" } # disable frontend console capture
+            # - { name: UDEV_NAV, value: "0" }           # disable the nav bar
+          # Secrets are optional for this demo (no private repo / API key needed).
+          envFrom:
+            - secretRef:
+                name: udev-secrets-demo
+                optional: true
+          ports:
+            - { name: claude, containerPort: 3001 }
+            - { name: code, containerPort: 8080 }
+            - { name: logs, containerPort: 8090 }
+          volumeMounts:
+            - { name: workspace, mountPath: /workspace }
+            - { name: manifest, mountPath: /etc/udev }
+            - { name: gateway-conf, mountPath: /etc/nginx/dynamic }
+            - { name: home, mountPath: /home/node }      # persist Claude/CloudCLI login
+          readinessProbe:
+            httpGet: { path: /, port: 3001 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+        - name: gateway
+          image: nginx:1.27-alpine
+          # Wait for the workspace to render nginx.conf, then serve it.
+          command: ["sh", "-c", "until [ -f /etc/nginx/dynamic/nginx.conf ]; do sleep 0.5; done; { while true; do sleep 2; h=$(md5sum /etc/nginx/dynamic/nginx.conf 2>/dev/null | cut -d' ' -f1); [ \"$h\" != \"$p\" ] && nginx -s reload 2>/dev/null; p=$h; done; } & exec nginx -c /etc/nginx/dynamic/nginx.conf -g 'daemon off;'"]
+          ports:
+            - { name: web, containerPort: 80 }
+          volumeMounts:
+            - { name: gateway-conf, mountPath: /etc/nginx/dynamic, readOnly: true }
+      volumes:
+        - name: workspace
+          emptyDir: {}          # swap for a PVC to persist the checkout across restarts
+        - name: manifest
+          configMap: { name: udev-manifest-demo }
+        - name: gateway-conf
+          emptyDir: {}
+        - name: home
+          persistentVolumeClaim: { claimName: udev-home-demo }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: udev-demo
+  namespace: udev
+  labels: { udev/workspace: demo }
+spec:
+  selector: { udev/workspace: demo }
+  ports:
+    - { name: web, port: 80, targetPort: 80 }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: udev-demo
+  namespace: udev
+  annotations:
+    # Each workspace gets its own hostname: <id>.udev.example.com
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: demo.udev.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: udev-demo
+                port: { number: 80 }

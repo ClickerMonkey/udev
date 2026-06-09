@@ -1,0 +1,41 @@
+# basePath demo: the sample-app served under /udev behind an outer proxy that
+# strips it.  docker compose -f examples/sample-app/compose.basepath.yaml up --build
+# Then everything is under http://localhost:8002/udev/
+name: udevbp
+
+services:
+  workspace:
+    build:
+      context: ../../workspace-image
+    image: udev/workspace:dev
+    environment:
+      UDEV_MANIFEST: /workspace/project.yaml
+      UDEV_ROUTE_HOST: workspace
+      UDEV_NGINX_CONF: /etc/nginx/dynamic/nginx.conf
+      UDEV_CLAUDE_REWRITE: "1"
+      UDEV_BASE_PATH: /udev
+    volumes:
+      - ./:/workspace                       # reuses the sample-app in this dir
+      - gateway-conf:/etc/nginx/dynamic
+      - home:/home/node
+
+  gateway:
+    image: nginx:1.27-alpine
+    command: ["sh", "-c", "until [ -f /etc/nginx/dynamic/nginx.conf ]; do sleep 0.5; done; { while true; do sleep 2; h=$$(md5sum /etc/nginx/dynamic/nginx.conf 2>/dev/null | cut -d' ' -f1); [ \"$$h\" != \"$$p\" ] && nginx -s reload 2>/dev/null; p=$$h; done; } & exec nginx -c /etc/nginx/dynamic/nginx.conf -g 'daemon off;'"]
+    volumes:
+      - gateway-conf:/etc/nginx/dynamic:ro
+    depends_on:
+      - workspace
+
+  outer:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./outer.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8002:80"
+    depends_on:
+      - gateway
+
+volumes:
+  gateway-conf:
+  home:

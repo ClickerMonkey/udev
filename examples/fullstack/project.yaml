@@ -1,0 +1,37 @@
+# Full-stack monorepo: a REST+WebSocket API, a Vue SPA that calls both, and a
+# plain HTTP service — three components in one checkout.
+project: fullstack-demo
+os: linux
+features:
+  claudeRewrite: true        # so the API owns /api (REST + the /api/ws WebSocket)
+  frontendLogs: true         # capture the Vue app's browser console/errors
+  nav: true
+
+components:
+  # REST API + WebSocket. /api (no strip) -> /api/hello, /api/health, /api/ws.
+  - name: api
+    path: api
+    env: { PORT: "5000" }
+    promote: true            # merge api/.mcp.json + api/CLAUDE.md up to the workspace root
+    run:
+      - { name: api, cmd: "node server.js" }
+    routes:
+      - { match: "/api", port: 5000, nav: false }
+
+  # Vue SPA at the root, calling /api (REST) and /api/ws (WebSocket).
+  - name: web
+    path: web
+    env: { PORT: "4000" }
+    run:
+      - { name: web, cmd: "node server.js" }
+    routes:
+      - { match: "/", port: 4000, label: "Web" }
+
+  # A normal HTTP service behind /service (serves HTML + its own /api).
+  - name: service
+    path: service
+    env: { PORT: "6000" }
+    run:
+      - { name: service, cmd: "node server.js" }
+    routes:
+      - { match: "/service", port: 6000, stripPrefix: true, label: "Service" }

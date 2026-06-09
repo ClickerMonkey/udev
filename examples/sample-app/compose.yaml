@@ -1,0 +1,48 @@
+# Local single-workspace stack: workspace runtime + nginx gateway.
+#
+#   docker compose -f examples/sample-app/compose.yaml up --build
+#
+# Gateway (nginx) on :8000 — / -> your root app, /__claude -> Claude UI (CloudCLI),
+# /__code/ -> code-server, /__logs -> log search, /sample -> the second service.
+name: udev
+
+services:
+  workspace:
+    build:
+      context: ../../workspace-image
+    image: udev/workspace:dev
+    environment:
+      UDEV_MANIFEST: /workspace/project.yaml
+      UDEV_ROUTE_HOST: workspace            # nginx reaches services via this hostname
+      UDEV_NGINX_CONF: /etc/nginx/dynamic/nginx.conf
+      UDEV_CLAUDE_REWRITE: "1"              # move CloudCLI's /api,/ws,/shell under /__claude so your app can own /api
+      GIT_USER_NAME: udev
+      GIT_USER_EMAIL: udev@example.com
+      DEMO_SECRET: from-the-pod              # demo: a container/pod env var fed into a component via ${DEMO_SECRET}
+      # Pass-through secrets for real projects (left unset here):
+      # GIT_TOKEN, GIT_HOST, GIT_SSH_KEY, ANTHROPIC_API_KEY, GITLAB_TOKEN, JIRA_TOKEN ...
+    volumes:
+      - ./:/workspace                       # this example IS the workspace (live-editable)
+      - gateway-conf:/etc/nginx/dynamic
+      - home:/home/node                     # persist Claude login, CloudCLI auth DB, code-server settings, git config
+    # Internal only — reach everything through the gateway on :8000
+    # (/__claude, /__code, /__logs). No host port conflicts.
+    expose: ["3001", "8080", "8090"]
+
+  gateway:
+    image: nginx:1.27-alpine
+    # Wait for the workspace to render the config, then serve it.
+    # Wait for the rendered config, serve it, and reload whenever it changes
+    # (so a re-render after nginx started — e.g. a stale persisted config volume
+    # — is picked up instead of running stale in memory).
+    command: ["sh", "-c", "until [ -f /etc/nginx/dynamic/nginx.conf ]; do sleep 0.5; done; { while true; do sleep 2; h=$$(md5sum /etc/nginx/dynamic/nginx.conf 2>/dev/null | cut -d' ' -f1); [ \"$$h\" != \"$$p\" ] && nginx -s reload 2>/dev/null; p=$$h; done; } & exec nginx -c /etc/nginx/dynamic/nginx.conf -g 'daemon off;'"]
+    volumes:
+      - gateway-conf:/etc/nginx/dynamic:ro
+    ports:
+      - "8000:80"     # unified gateway
+    depends_on:
+      - workspace
+
+volumes:
+  gateway-conf:
+  home:

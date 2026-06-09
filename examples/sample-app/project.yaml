@@ -1,0 +1,45 @@
+# Manifest that travels with the sample project (UDEV_MANIFEST=/workspace/project.yaml).
+project: sample-app
+os: linux
+repo: ""           # use the mounted checkout as-is
+branch: ""
+
+env:
+  NODE_ENV: development
+  PORT: "3000"
+  MAPPED_SECRET: "${DEMO_SECRET}"      # fed in from the container/pod env var DEMO_SECRET
+
+setup:
+  - "npm install --no-audit --no-fund || true"
+build: []
+
+run:
+  - name: home          # the root app -> served at /
+    cmd: "node home.js"
+    cwd: "."
+  - name: web           # the other sample -> served at /sample
+    cmd: "node server.js"
+    cwd: "."
+  - name: api           # an app that owns /api (needs UDEV_CLAUDE_REWRITE=1)
+    cmd: "node api.js"
+    cwd: "."
+
+mcp: []
+
+routes:
+  # The root app owns /. Claude UI moves to /__claude (nginx body-rewrites it).
+  - match: "/"
+    port: 4000
+    label: "App"
+  # Your app owns /api — rewrite mode (UDEV_CLAUDE_REWRITE=1) moves ALL of
+  # CloudCLI's root calls (/api,/ws,/shell,/health) under /claude, so the whole
+  # root is yours; only /claude,/code,/logs,/__udev are the gateway's.
+  - match: "/api"
+    port: 5000
+    label: "API"
+    nav: false        # JSON endpoint — leave it out of the nav bar
+  # A second service under a strip-prefixed path.
+  - match: "/sample"
+    port: 3000
+    stripPrefix: true
+    label: "Sample"
